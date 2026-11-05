@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { getLocation } from 'jsonc-parser';
-import { flattenJson, parseJson } from './flatten';
+import { flattenJson, parseJsonWithInfo, ParsedJson } from './flatten';
 
 export function activate(context: vscode.ExtensionContext) {
 	const disposable = vscode.commands.registerCommand('flatten-json.flatten', () => runFlattenCommand(context));
@@ -68,15 +68,13 @@ async function runFlattenCommand(context: vscode.ExtensionContext): Promise<void
 		return;
 	}
 
-	let prefix: (string | number)[] = [];
+	let absolute = false;
 	if (source === 'Active Selection') {
 		const mode = await getSelectionMode(context);
 		if (mode === undefined) {
 			return;
 		}
-		if (mode === 'absolute') {
-			prefix = getSelectionPrefix();
-		}
+		absolute = mode === 'absolute';
 	}
 
 	const separator = await getSeparator(context);
@@ -86,8 +84,9 @@ async function runFlattenCommand(context: vscode.ExtensionContext): Promise<void
 
 	let flattened: ReturnType<typeof flattenJson>;
 	try {
-		const parsed: unknown = parseJson(rawText);
-		flattened = flattenJson(parsed, separator, prefix);
+		const parsed = parseJsonWithInfo(rawText);
+		const { prefix, firstIndex } = absolute ? getSelectionPrefix(parsed) : { prefix: [], firstIndex: 0 };
+		flattened = flattenJson(parsed.value, separator, prefix, firstIndex);
 	} catch (err) {
 		const message = err instanceof Error ? err.message : String(err);
 		vscode.window.showErrorMessage(`Could not flatten JSON: ${message}`);
@@ -177,16 +176,29 @@ async function getSelectionMode(context: vscode.ExtensionContext): Promise<Selec
 }
 
 // The path of the selected value within the whole document, used to prefix the flattened keys.
-function getSelectionPrefix(): (string | number)[] {
+function getSelectionPrefix(parsed: ParsedJson): { prefix: (string | number)[]; firstIndex: number } {
 	const editor = vscode.window.activeTextEditor;
 	if (!editor || editor.selection.isEmpty) {
-		return [];
+		return { prefix: [], firstIndex: 0 };
 	}
-	const startOffset = editor.document.offsetAt(editor.selection.start);
+	// Locate the first token actually kept from the selection, skipping leading whitespace,
+	// comments, and stray closers/commas that belong to the preceding value.
+	const startOffset = editor.document.offsetAt(editor.selection.start) + parsed.contentOffset;
 	const location = getLocation(editor.document.getText(), startOffset);
+	// A lone property name (`"Level"`) parses as a string; don't emit it as a value at the parent path.
+	if (location.isAtPropertyKey && parsed.wrapper !== 'object' && typeof parsed.value === 'string') {
+		throw new Error('The selection is a property name, not a value. Include the property\'s value in the selection.');
+	}
 	// When the selection begins on a property key, its path points at that property — the
 	// container that owns the selected keys is one level up.
-	return location.isAtPropertyKey ? location.path.slice(0, -1) : location.path;
+	const path = location.isAtPropertyKey ? location.path.slice(0, -1) : location.path;
+	// A run of array elements points at its first element; re-home it under the array itself,
+	// keeping the elements' original indices.
+	const last = path.at(-1);
+	if (parsed.wrapper === 'array' && typeof last === 'number') {
+		return { prefix: path.slice(0, -1), firstIndex: last };
+	}
+	return { prefix: path, firstIndex: 0 };
 }
 
 interface SeparatorQuickPickItem extends vscode.QuickPickItem {

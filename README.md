@@ -24,6 +24,8 @@ Input — paste just the properties, no surrounding `{ }` required:
 // } Output is always a valid json with surrounding {} braces. 
 ```
 
+Selections don't have to be tidy, either: a half-selected array or object, a run of array elements, a dangling trailing comma, or comments are all fine — FlattenJson closes any open brackets with the right kind, drops trailing commas and incomplete trailing properties, and flattens what you selected.
+
 Output — flattened with the default `:` separator (pick another via the separator picker):
 
 ```diff

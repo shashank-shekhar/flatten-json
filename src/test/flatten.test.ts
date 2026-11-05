@@ -1,5 +1,5 @@
 import * as assert from 'assert';
-import { flattenJson, parseJson } from '../flatten';
+import { flattenJson, parseJson, parseJsonWithInfo } from '../flatten';
 
 suite('flattenJson', () => {
 	test('flattens single-level object', () => {
@@ -54,8 +54,23 @@ suite('flattenJson', () => {
 		);
 	});
 
-	test('throws when top-level value is an array', () => {
-		assert.throws(() => flattenJson([1, 2, 3]));
+	test('flattens a top-level array using index keys', () => {
+		assert.deepStrictEqual(flattenJson([1, { A: 2 }]), { '0': 1, '1:A': 2 });
+	});
+
+	test('offsets top-level array indices by firstIndex under a prefix', () => {
+		assert.deepStrictEqual(
+			flattenJson([{ A: 1 }, { A: 2 }], ':', ['Items'], 3),
+			{ 'Items:3:A': 1, 'Items:4:A': 2 }
+		);
+	});
+
+	test('firstIndex only applies to the top-level array', () => {
+		assert.deepStrictEqual(flattenJson([['x']], ':', [], 2), { '2:0': 'x' });
+	});
+
+	test('flattens a primitive to its prefix when one is given', () => {
+		assert.deepStrictEqual(flattenJson('v', ':', ['Parent', 'Child']), { 'Parent:Child': 'v' });
 	});
 
 	test('throws when top-level value is a primitive', () => {
@@ -121,12 +136,12 @@ suite('parseJson', () => {
 	test('throws the original error when leniency does not fix the input', () => {
 		let originalMessage: string | undefined;
 		try {
-			JSON.parse('[1, 2');
+			JSON.parse('{ "A": 1,, }');
 		} catch (err) {
 			originalMessage = err instanceof Error ? err.message : String(err);
 		}
 		assert.throws(
-			() => parseJson('[1, 2'),
+			() => parseJson('{ "A": 1,, }'),
 			(err: unknown) => err instanceof Error && err.message === originalMessage
 		);
 	});
@@ -180,5 +195,101 @@ suite('parseJson', () => {
 	test('tolerates an array element selected with its dangling trailing comma', () => {
 		const selection = '      {\n        "name": "item",\n        "index": 0,\n        "active": true,\n      },';
 		assert.deepStrictEqual(parseJson(selection), { name: 'item', index: 0, active: true });
+	});
+
+	test('closes an unclosed array', () => {
+		assert.deepStrictEqual(parseJson('{"A": [1, 2'), { A: [1, 2] });
+	});
+
+	test('closes an unclosed array ending in a trailing comma', () => {
+		assert.deepStrictEqual(parseJson('{"A": [1, 2,'), { A: [1, 2] });
+	});
+
+	test('closes nested open containers with the matching brackets in order', () => {
+		assert.deepStrictEqual(
+			parseJson('{"A": [{"B": {"C": [1, {"D": 2,'),
+			{ A: [{ B: { C: [1, { D: 2 }] } }] }
+		);
+	});
+
+	test('closes containers inside a braceless object body', () => {
+		assert.deepStrictEqual(parseJson('"A": 1,\n"B": [1, {"C": 2'), { A: 1, B: [1, { C: 2 }] });
+	});
+
+	test('closes an unterminated string', () => {
+		assert.deepStrictEqual(parseJson('{"A": "hel'), { A: 'hel' });
+	});
+
+	test('drops a dangling key with no value', () => {
+		assert.deepStrictEqual(parseJson('{"A": 1, "B":'), { A: 1 });
+		assert.deepStrictEqual(parseJson('{"A": 1, "B"'), { A: 1 });
+		assert.deepStrictEqual(parseJson('"A": 1, "B": {"C":'), { A: 1, B: {} });
+	});
+
+	test('drops a literal or number cut off mid-token', () => {
+		assert.deepStrictEqual(parseJson('{"A": [true, tr'), { A: [true] });
+		assert.deepStrictEqual(parseJson('{"A": 1, "B": nul'), { A: 1 });
+		assert.deepStrictEqual(parseJson('{"A": [1, 2.'), { A: [1] });
+	});
+
+	test('closes inner containers left open when an outer closer arrives', () => {
+		assert.deepStrictEqual(parseJson('{"A": [1, {"B": 2]}'), { A: [1, { B: 2 }] });
+	});
+
+	test('wraps a bare list of array elements in brackets', () => {
+		const result = parseJsonWithInfo('{"A": 1},\n{"A": 2},');
+		assert.deepStrictEqual(result.value, [{ A: 1 }, { A: 2 }]);
+		assert.strictEqual(result.wrapper, 'array');
+	});
+
+	test('wraps a bare list of primitives in brackets', () => {
+		assert.deepStrictEqual(parseJson('"a", "b", 3'), ['a', 'b', 3]);
+	});
+
+	test('reports an object wrapper for a braceless body and none for complete JSON', () => {
+		assert.strictEqual(parseJsonWithInfo('"A": 1').wrapper, 'object');
+		assert.strictEqual(parseJsonWithInfo('{"A": 1}').wrapper, undefined);
+		assert.strictEqual(parseJsonWithInfo('{"A": 1},').wrapper, undefined);
+	});
+
+	test('ignores closers of containers opened before the selection, at the end', () => {
+		assert.deepStrictEqual(parseJson('"B": 2\n  }\n}'), { B: 2 });
+		assert.deepStrictEqual(parseJson('"A": [1, 2\n}'), { A: [1, 2] });
+	});
+
+	test('skips leading closers and commas left over from the previous value', () => {
+		const text = '  },\n  {"A": 1}';
+		const result = parseJsonWithInfo(text);
+		assert.deepStrictEqual(result.value, { A: 1 });
+		assert.strictEqual(result.contentOffset, text.indexOf('{'));
+	});
+
+	test('reports the offset of the first token past leading whitespace and comments', () => {
+		const text = '\n  // note\n  "A": 1';
+		assert.strictEqual(parseJsonWithInfo(text).contentOffset, text.indexOf('"A"'));
+	});
+
+	test('throws when a selection closes a container and continues into a sibling', () => {
+		assert.throws(() => parseJson('"B": 2 }, "C": 3'), /closes a bracket/);
+	});
+
+	test('does not fuse adjacent tokens missing a comma', () => {
+		assert.throws(() => parseJson('[80\n443]'));
+		assert.throws(() => parseJson('{"A": 1 2}'));
+	});
+
+	test('rejects a bad escape instead of silently dropping it', () => {
+		assert.throws(() => parseJson('{"P": "C:\\path", "Q": "x'));
+	});
+
+	test('a cut-off trailing token does not count as a second top-level value', () => {
+		const result = parseJsonWithInfo('{"A": 1}, tr');
+		assert.deepStrictEqual(result.value, { A: 1 });
+		assert.strictEqual(result.wrapper, undefined);
+	});
+
+	test('repaired output for valid JSON is unchanged', () => {
+		const doc = { A: { B: [1, 'x,]}', null, true, { C: -1.5e3 }] }, 'D:E': '\u00e9\n' };
+		assert.deepStrictEqual(parseJson(JSON.stringify(doc, null, 2)), doc);
 	});
 });
