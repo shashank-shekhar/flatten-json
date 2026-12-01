@@ -292,4 +292,10 @@ suite('parseJson', () => {
 		const doc = { A: { B: [1, 'x,]}', null, true, { C: -1.5e3 }] }, 'D:E': '\u00e9\n' };
 		assert.deepStrictEqual(parseJson(JSON.stringify(doc, null, 2)), doc);
 	});
+
+	test('reports no JSON content for empty, whitespace, or comment-only input', () => {
+		for (const text of ['', '  \n\t', '// note\n/* block */', '},\n]']) {
+			assert.throws(() => parseJson(text), /No JSON content found/);
+		}
+	});
 });

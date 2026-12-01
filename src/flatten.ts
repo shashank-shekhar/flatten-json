@@ -110,7 +110,7 @@ export function repairJson(rawText: string): RepairedJson {
 			continue;
 		}
 		if (closedOutside) {
-			throw new Error('The selection closes a bracket it does not open and then continues into the next value. Select a single complete section, or extend the selection to include the opening bracket.');
+			throw new Error('The JSON closes a bracket it never opened and then continues into the next value. Use a single complete section, or include its opening bracket.');
 		}
 
 		if (stack.length === 0) {
@@ -179,6 +179,10 @@ export function parseJsonWithInfo(rawText: string): ParsedJson {
 		strictError = err;
 	}
 	const { text, ...info } = repairJson(rawText);
+	if (text === '') {
+		// Only whitespace, comments, or stray commas/closers — nothing to flatten.
+		throw new Error('No JSON content found.');
+	}
 	try {
 		return { value: JSON.parse(text), ...info };
 	} catch {

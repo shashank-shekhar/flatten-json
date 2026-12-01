@@ -10,6 +10,7 @@ Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how 
 - A selection of several array elements (`{ … }, { … }`) or bare values (`1, 2, 3`) is flattened as a list; with **absolute path** it keeps the elements' original indices (e.g. `Items:3:Name`).
 - Top-level arrays are now flattened (`0:Name`, `1:Name`, …) instead of rejected.
 - A selection that closes its container and then continues into a sibling (e.g. from the middle of one array element into the next) is reported as an error, since its structure can't be inferred from the selection alone.
+- Input with no JSON in it (empty, whitespace, or only comments) now reports "No JSON content found" instead of a confusing parse error.
 
 ## [1.0.1] - 2026-07-28
 
