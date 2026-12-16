@@ -4,7 +4,7 @@ All notable changes to the "flatten-json" extension will be documented in this f
 
 Check [Keep a Changelog](http://keepachangelog.com/) for recommendations on how to structure this file.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-15
 
 - Partial selections no longer fail to parse. Unclosed `{` / `[` are closed with the matching bracket, trailing commas are stripped, an unterminated string is closed, an incomplete trailing property (`"Key":`) or cut-off value (`tru`) is dropped, and closing brackets left over from outside the selection are ignored.
 - A selection of several array elements (`{ … }, { … }`) or bare values (`1, 2, 3`) is flattened as a list; with **absolute path** it keeps the elements' original indices (e.g. `Items:3:Name`).
